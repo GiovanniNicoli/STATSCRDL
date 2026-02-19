@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Therapy Analytics - Advanced</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        body { background-color: #f0f2f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        .container-fluid { max-width: 1600px; padding: 30px; }
+        
+        .card { border: none; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 24px; background: white; }
+        .card-header { background: white; border-bottom: 1px solid #edf2f7; padding: 15px 20px; font-weight: 700; color: #1a202c; border-radius: 12px 12px 0 0 !important; }
+        
+        /* Charts */
+        .chart-container { position: relative; height: 350px; width: 100%; }
+        .timeline-container { position: relative; height: 450px; width: 100%; }
+        .mini-chart-container { position: relative; height: 160px; width: 100%; }
+        
+        /* Small Multiples */
+        .mini-chart-card { border-left: 4px solid #3b82f6; transition: transform 0.2s; }
+        .mini-chart-card:hover { transform: translateY(-3px); }
+        .mini-chart-title { font-size: 0.85rem; color: #718096; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .mini-chart-value { font-size: 1.5rem; font-weight: 800; color: #2d3748; }
+        
+        /* Navigation */
+        .nav-pills .nav-link { border-radius: 8px; font-weight: 600; color: #4a5568; padding: 12px 24px; margin-right: 10px; background: #fff; border: 1px solid #e2e8f0; }
+        .nav-pills .nav-link.active { background-color: #2563eb; color: white; border-color: #2563eb; }
+        .nav-pills .nav-link:hover:not(.active) { background-color: #f7fafc; }
+
+        /* Upload */
+        .upload-area { border: 2px dashed #cbd5e0; border-radius: 12px; padding: 25px; text-align: center; background: #fff; cursor: pointer; transition: all 0.2s; }
+        .upload-area:hover { border-color: #2563eb; background: #eff6ff; }
+
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid">
+    
+    <div class="row mb-4 align-items-center bg-white p-3 rounded shadow-sm mx-1">
+        <div class="col-md-5">
+            <h3 class="fw-bold text-dark mb-0">Therapy Analytics</h3>
+        </div>
+        <div class="col-md-7 text-end">
+            <div class="d-flex align-items-center justify-content-end gap-3">
+                <span id="fileCount" class="text-success fw-bold small"></span>
+                <label class="btn btn-primary fw-bold">
+                    Upload Recordings (.xlsx)
+                    <input type="file" id="fileInput" multiple accept=".xlsx, .xls, .csv" style="display: none;">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div id="dashboard" class="hidden">
+        
+        <ul class="nav nav-pills mb-4" id="customTabs">
+            <li class="nav-item">
+                <button class="nav-link active" onclick="switchTab('trends')">Global Trends</button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link" onclick="switchTab('single')">Single Session View</button>
+            </li>
+        </ul>
+
+        <div id="view-trends">
+            
+            <div class="row mb-3">
+                <div class="col-12 text-end">
+                    <div class="btn-group" role="group">
+                        <input type="radio" class="btn-check" name="metricOption" id="metricCount" autocomplete="off" checked onchange="updateMetric('count')">
+                        <label class="btn btn-outline-primary" for="metricCount">Total Count</label>
+                      
+                        <input type="radio" class="btn-check" name="metricOption" id="metricRate" autocomplete="off" onchange="updateMetric('rate')">
+                        <label class="btn btn-outline-primary" for="metricRate">Rate (per min)</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card border-0">
+                        <div class="card-header d-flex justify-content-between">
+                            <span>Attention Analysis (Duration vs Attention)</span>
+                            <span class="badge bg-success">Time Analysis</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="attentionChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-header d-flex justify-content-between">
+                            <span id="mainChartTitle">Total Responses Breakdown</span>
+                            <span class="badge bg-primary" id="mainChartBadge">Count</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="mainStackedChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-12"><h5 class="fw-bold text-secondary">Individual Response Trends</h5></div>
+            </div>
+            <div class="row" id="smallMultiplesContainer"></div>
+
+        </div>
+
+        <div id="view-single" class="hidden">
+            
+            <div class="row mb-4">
+                <div class="col-md-4">
+                    <div class="card p-3 shadow-sm">
+                        <label class="small text-muted fw-bold mb-1">SELECT SESSION</label>
+                        <select class="form-select form-select-lg border-0 bg-light" id="sessionSelector"></select>
+                    </div>
+                </div>
+                <div class="col-md-8">
+                    <div class="card p-3 shadow-sm h-100 d-flex justify-content-center">
+                        <div class="d-flex gap-4" id="singleSessionHeaderStats">
+                            </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mb-4">
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-header">
+                            Session Timeline: Dispersed Events
+                        </div>
+                        <div class="card-body">
+                            <div class="timeline-container">
+                                <canvas id="timelineChart"></canvas>
+                            </div>
+                            <div class="text-center mt-2 small text-muted">
+                                X-Axis: Time in Session (Seconds) &bull; Y-Axis: Event Type
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card h-100">
+                        <div class="card-header">Response Distribution (Pie)</div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="singleSessionPie"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card h-100">
+                        <div class="card-header">Detailed Event Log</div>
+                        <div class="card-body p-0">
+                            <div style="max-height: 350px; overflow-y: auto;">
+                                <table class="table table-striped table-hover mb-0 font-monospace small" id="eventTable">
+                                    <thead class="table-light sticky-top">
+                                        <tr>
+                                            <th>Time</th>
+                                            <th>Response</th>
+                                            <th>Trigger</th>
+                                            <th>Delay</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- Data Variables ---
+    let sessions = [];
+    let charts = {};
+    let currentMetric = 'count'; // 'count' or 'rate'
+    
+    // Config
+    const KNOWN_RESPONSES = [
+        "Eye Contact", "Turn Taking", "Voluntary Response", "Imitation", 
+        "Eye Blinking", "Posture Adjustments", "Gaze Shift", 
+        "Gaze Orientation", "Gaze Triangulation", "Facial Expression", 
+        "Eye Opening"
+    ];
+
+    const COLORS = [
+        '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', 
+        '#ec4899', '#06b6d4', '#84cc16', '#6366f1', '#14b8a6', '#f43f5e'
+    ];
+
+    // --- Events ---
+    document.getElementById('fileInput').addEventListener('change', handleFiles);
+    document.getElementById('sessionSelector').addEventListener('change', renderSingleSession);
+
+    // --- Tab Switching Logic ---
+    window.switchTab = function(tabName) {
+        document.getElementById('view-trends').classList.add('hidden');
+        document.getElementById('view-single').classList.add('hidden');
+        document.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
+        
+        if(tabName === 'trends') {
+            document.getElementById('view-trends').classList.remove('hidden');
+            document.querySelector('button[onclick="switchTab(\'trends\')"]').classList.add('active');
+        } else {
+            document.getElementById('view-single').classList.remove('hidden');
+            document.querySelector('button[onclick="switchTab(\'single\')"]').classList.add('active');
+            renderSingleSession(); 
+        }
+    }
+
+    // --- Metric Toggle Logic ---
+    window.updateMetric = function(metric) {
+        currentMetric = metric;
+        renderTrends(); // Re-render charts with new metric
+    }
+
+    // --- File Processing ---
+    function handleFiles(e) {
+        const files = Array.from(e.target.files);
+        if(!files.length) return;
+
+        document.getElementById('fileCount').innerText = `Loading ${files.length} files...`;
+        sessions = [];
+        let loaded = 0;
+
+        files.forEach(file => {
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const data = evt.target.result;
+                const wb = XLSX.read(data, {type: 'binary'});
+                const sheet = wb.Sheets[wb.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(sheet, {header: 1, raw: false});
+                
+                const sessionData = parseSession(rows, file.name);
+                if(sessionData) sessions.push(sessionData);
+
+                loaded++;
+                if(loaded === files.length) {
+                    document.getElementById('fileCount').innerText = `${sessions.length} sessions loaded.`;
+                    initDashboard();
+                }
+            };
+            reader.readAsBinaryString(file);
+        });
+    }
+
+    // --- Parsing Logic ---
+    function timeToSeconds(str) {
+        if(!str) return 0;
+        let s = str.toString().trim();
+        let parts = s.split(':').map(Number);
+        if(parts.length === 3) return parts[0]*3600 + parts[1]*60 + parts[2];
+        if(parts.length === 2) return parts[0]*60 + parts[1];
+        return 0;
+    }
+
+    function normalizeName(raw) {
+        let clean = raw.trim();
+        let lower = clean.toLowerCase();
+        if(lower.includes("facial expression")) return "Facial Expression";
+        if(lower.includes("eye contact")) return "Eye Contact";
+        if(lower.includes("turn taking")) return "Turn Taking";
+        if(lower.includes("voluntary")) return "Voluntary Response";
+        if(lower.includes("imitation")) return "Imitation";
+        if(lower.includes("posture")) return "Posture Adjustments";
+        if(lower.includes("gaze shif")) return "Gaze Shift";
+        if(lower.includes("gaze orient")) return "Gaze Orientation";
+        if(lower.includes("gaze triang")) return "Gaze Triangulation";
+        if(lower.includes("eye blink")) return "Eye Blinking";
+        if(lower.includes("eye open")) return "Eye Opening";
+        return clean; 
+    }
+
+    function parseSession(rows, filename) {
+        let s = {
+            id: filename,
+            number: 0,
+            date: '',
+            counts: {}, 
+            total: 0,
+            duration: 0,
+            attention: 0,
+            events: [] 
+        };
+        
+        KNOWN_RESPONSES.forEach(r => s.counts[r] = 0);
+
+        let section = null;
+
+        for(let i=0; i<rows.length; i++) {
+            let row = rows[i];
+            if(!row || row.length < 1) continue;
+            let c0 = (row[0]||'').toString().trim();
+
+            if(c0.includes("Session Number")) s.number = parseInt(row[1]) || 0;
+            if(c0.includes("Date")) s.date = row[1];
+            if(c0.includes("Session Duration")) s.duration = timeToSeconds(row[1]);
+            if(c0.includes("Total Attention") || c0.includes("Attention Time")) s.attention = timeToSeconds(row[1]);
+
+            if(c0.includes("E. Patient Responses")) { section = 'E'; continue; }
+            if(c0.includes("F. Trigger")) { section = 'F'; continue; }
+            if(c0.startsWith("A.") || c0.startsWith("B.")) { section = null; }
+
+            if(section === 'E') {
+                if(c0 === "Response" || c0 === "") continue; 
+                let name = normalizeName(c0);
+                let val = parseInt(row[1]);
+                if(!isNaN(val)) {
+                    s.counts[name] = (s.counts[name] || 0) + val;
+                    s.total += val;
+                }
+            }
+
+            if(section === 'F') {
+                if(c0 === "Patient Response" || c0 === "") continue;
+                let name = normalizeName(c0);
+                let time = timeToSeconds(row[1]);
+                let trigger = row[2] || "-";
+                let delay = parseFloat(row[3]) || 0;
+                
+                s.events.push({
+                    y: name,
+                    x: time,
+                    trigger: trigger,
+                    delay: delay
+                });
+            }
+        }
+        return s;
+    }
+
+    // --- Rendering Functions ---
+
+    function initDashboard() {
+        sessions.sort((a,b) => a.number - b.number);
+        document.getElementById('dashboard').classList.remove('hidden');
+        
+        const sel = document.getElementById('sessionSelector');
+        sel.innerHTML = '';
+        sessions.forEach((s, idx) => {
+            const opt = document.createElement('option');
+            opt.value = idx;
+            opt.text = `Session ${s.number} (${s.date})`;
+            sel.appendChild(opt);
+        });
+
+        renderTrends();
+        
+        if(sessions.length > 0) {
+            sel.value = 0;
+            renderSingleSession();
+        }
+    }
+
+    function createChart(id, config) {
+        if(charts[id]) charts[id].destroy();
+        const ctx = document.getElementById(id).getContext('2d');
+        charts[id] = new Chart(ctx, config);
+    }
+
+    // Helper to get value based on currentMetric
+    function getValue(session, key) {
+        let count = session.counts[key] || 0;
+        if(currentMetric === 'count') return count;
+        // Rate: count / duration_in_minutes
+        if(session.duration > 0) return (count / (session.duration/60)).toFixed(2);
+        return 0;
+    }
+
+    function getTotalValue(session) {
+        if(currentMetric === 'count') return session.total;
+        if(session.duration > 0) return (session.total / (session.duration/60)).toFixed(2);
+        return 0;
+    }
+
+    function renderTrends() {
+        const labels = sessions.map(s => `S${s.number}`);
+        
+        // Update Titles
+        document.getElementById('mainChartTitle').innerText = currentMetric === 'count' ? 'Total Responses Breakdown' : 'Response Rate Breakdown';
+        document.getElementById('mainChartBadge').innerText = currentMetric === 'count' ? 'Count' : 'Events / Minute';
+
+        // 1. Attention Chart (Always Time based)
+        createChart('attentionChart', {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        type: 'line',
+                        label: 'Attention Trend',
+                        data: sessions.map(s => (s.attention/60).toFixed(2)),
+                        borderColor: '#dc2626',
+                        borderWidth: 3,
+                        pointBackgroundColor: '#fff',
+                        pointBorderColor: '#dc2626',
+                        pointRadius: 5,
+                        tension: 0.1,
+                        fill: false,
+                        order: 0 
+                    },
+                    {
+                        label: 'Attention Time (min)',
+                        data: sessions.map(s => (s.attention/60).toFixed(2)),
+                        backgroundColor: '#10b981',
+                        order: 1
+                    },
+                    {
+                        label: 'Total Duration (min)',
+                        data: sessions.map(s => (s.duration/60).toFixed(2)),
+                        backgroundColor: '#e2e8f0',
+                        order: 2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { x: { stacked: true }, y: { beginAtZero: true, title: {display: true, text: 'Minutes'} } }
+            }
+        });
+
+        // 2. Main Stacked Chart
+        let allKeys = new Set(KNOWN_RESPONSES);
+        sessions.forEach(s => Object.keys(s.counts).forEach(k => allKeys.add(k)));
+        let sortedKeys = Array.from(allKeys);
+
+        let datasets = sortedKeys.map((key, i) => ({
+            type: 'bar',
+            label: key,
+            data: sessions.map(s => getValue(s, key)), // Dynamic Value
+            backgroundColor: COLORS[i % COLORS.length],
+            stack: 'Stack 0',
+            order: 2
+        }));
+
+        datasets.push({
+            type: 'line',
+            label: currentMetric === 'count' ? 'Total Trend' : 'Total Rate Trend',
+            data: sessions.map(s => getTotalValue(s)), // Dynamic Value
+            borderColor: '#2d3748',
+            borderWidth: 2,
+            borderDash: [5, 5],
+            fill: false,
+            tension: 0.3,
+            pointRadius: 0,
+            order: 0
+        });
+
+        createChart('mainStackedChart', {
+            type: 'bar',
+            data: { labels: labels, datasets: datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${ctx.raw} ${currentMetric === 'rate' ? '/min' : ''}`
+                        }
+                    }
+                }
+            }
+        });
+
+        // 3. Small Multiples
+        const container = document.getElementById('smallMultiplesContainer');
+        container.innerHTML = '';
+
+        sortedKeys.forEach((key, i) => {
+            // Check if non-zero across all sessions (using Count for check is fine)
+            let total = sessions.reduce((sum, s) => sum + (s.counts[key] || 0), 0);
+            if(total === 0) return;
+
+            // Compute current value for display
+            // For the big number, we show sum or avg rate? Let's show sum count always for context, or adapt.
+            // Let's adapt: if rate, show avg rate.
+            let displayVal = total;
+            let displayLabel = "Total Count";
+            
+            if(currentMetric === 'rate') {
+                let rates = sessions.map(s => parseFloat(getValue(s, key)));
+                let avg = (rates.reduce((a,b)=>a+b,0) / rates.length).toFixed(2);
+                displayVal = avg;
+                displayLabel = "Avg Rate / min";
+            }
+
+            let col = document.createElement('div');
+            col.className = 'col-md-3 mb-4';
+            col.innerHTML = `
+                <div class="card mini-chart-card h-100" style="border-color: ${COLORS[i % COLORS.length]}">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between mb-2">
+                            <div class="mini-chart-title">${key}</div>
+                            <div class="d-flex flex-column text-end">
+                                <div class="mini-chart-value">${displayVal}</div>
+                                <div class="small text-muted" style="font-size:0.7em">${displayLabel}</div>
+                            </div>
+                        </div>
+                        <div class="mini-chart-container"><canvas id="miniChart-${i}"></canvas></div>
+                    </div>
+                </div>`;
+            container.appendChild(col);
+
+            setTimeout(() => {
+                const ctx = document.getElementById(`miniChart-${i}`).getContext('2d');
+                new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: sessions.map(s => getValue(s, key)), // Dynamic Value
+                            borderColor: COLORS[i % COLORS.length],
+                            backgroundColor: COLORS[i % COLORS.length],
+                            borderWidth: 2,
+                            tension: 0.3,
+                            pointRadius: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { x: { display: false }, y: { beginAtZero: true, ticks: { maxTicksLimit: 3 } } }
+                    }
+                });
+            }, 0);
+        });
+    }
+
+    function renderSingleSession() {
+        const idx = document.getElementById('sessionSelector').value;
+        if(idx === null || idx === undefined || !sessions[idx]) return;
+        const s = sessions[idx];
+
+        // Header Stats
+        const statsContainer = document.getElementById('singleSessionHeaderStats');
+        statsContainer.innerHTML = `
+            <div class="text-center">
+                <div class="small text-muted fw-bold">DURATION</div>
+                <div class="h4 mb-0 text-primary">${(s.duration/60).toFixed(1)}m</div>
+            </div>
+            <div class="vr"></div>
+            <div class="text-center">
+                <div class="small text-muted fw-bold">ATTENTION</div>
+                <div class="h4 mb-0 text-success">${(s.attention/60).toFixed(1)}m</div>
+            </div>
+            <div class="vr"></div>
+            <div class="text-center">
+                <div class="small text-muted fw-bold">RESPONSES</div>
+                <div class="h4 mb-0 text-dark">${s.total}</div>
+            </div>
+        `;
+
+        // Timeline
+        let eventTypes = [...new Set(s.events.map(e => e.y))];
+        createChart('timelineChart', {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Events',
+                    data: s.events,
+                    backgroundColor: function(context) {
+                        const val = context.raw?.y;
+                        const colorIdx = KNOWN_RESPONSES.indexOf(val);
+                        return colorIdx >= 0 ? COLORS[colorIdx % COLORS.length] : '#333';
+                    },
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        type: 'linear',
+                        position: 'bottom',
+                        title: { display: true, text: 'Seconds into Session' },
+                        min: 0,
+                        max: s.duration > 0 ? s.duration : 300
+                    },
+                    y: {
+                        type: 'category',
+                        labels: eventTypes.length ? eventTypes : KNOWN_RESPONSES,
+                        offset: true,
+                        title: { display: true, text: 'Response Type' }
+                    }
+                },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.raw.y} at ${ctx.raw.x}s (Trigger: ${ctx.raw.trigger})`
+                        }
+                    }
+                }
+            }
+        });
+
+        // Pie Chart
+        let activeKeys = Object.keys(s.counts).filter(k => s.counts[k] > 0);
+        let pieData = activeKeys.map(k => s.counts[k]);
+        let pieColors = activeKeys.map(k => {
+            let idx = KNOWN_RESPONSES.indexOf(k);
+            return idx >= 0 ? COLORS[idx % COLORS.length] : '#999';
+        });
+
+        createChart('singleSessionPie', {
+            type: 'doughnut',
+            data: {
+                labels: activeKeys,
+                datasets: [{ data: pieData, backgroundColor: pieColors }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+
+        // Table
+        const tbody = document.querySelector('#eventTable tbody');
+        tbody.innerHTML = '';
+        s.events.sort((a,b) => a.x - b.x).forEach(e => {
+            let tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${new Date(e.x * 1000).toISOString().substr(14, 5)} (${e.x}s)</td>
+                <td class="fw-bold">${e.y}</td>
+                <td>${e.trigger}</td>
+                <td>${e.delay.toFixed(2)}s</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+</script>
+</body>
+</html>
